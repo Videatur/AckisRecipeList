@@ -274,6 +274,7 @@ function addon:OnInitialize()
             spelltooltiplocation = "Right",
             acquiretooltiplocation = "Right",
             recipes_in_tooltips = true,
+            recipe_item_tooltips = true,
             all_profession_drops_in_tooltips = false,
             max_recipes_in_tooltips = 10,
             hide_tooltip_hint = false,
@@ -606,6 +607,123 @@ function addon:OnInitialize()
 
     -- Use Forever's native unit-tooltip data callback.
     _G.TooltipDataProcessor.AddTooltipPostCall(_G.Enum.TooltipDataType.Unit, AddUnitTooltipRecipes)
+
+    -- ----------------------------------------------------------------------------
+    -- Recipe items (bags, auction house, merchants, chat links) list their sources.
+    -- ----------------------------------------------------------------------------
+    local RecipeSubclass = _G.Enum.ItemRecipeSubclass
+    local RECIPE_SUBCLASS_MODULES = {
+        [RecipeSubclass.Alchemy] = "Alchemy",
+        [RecipeSubclass.Blacksmithing] = "Blacksmithing",
+        [RecipeSubclass.Cooking] = "Cooking",
+        [RecipeSubclass.Enchanting] = "Enchanting",
+        [RecipeSubclass.Engineering] = "Engineering",
+        [RecipeSubclass.FirstAid] = "FirstAid",
+        [RecipeSubclass.Leatherworking] = "Leatherworking",
+        [RecipeSubclass.Tailoring] = "Tailoring",
+    }
+    local MAX_ITEM_TOOLTIP_SOURCES = 5
+    local itemModulesTried = {}
+
+    -- Profession modules load on demand, so a recipe item may be hovered before its
+    -- module is in. Loading is skipped in combat and tried once per module.
+    local function LoadRecipeItemModule(subclassID)
+        local moduleName = RECIPE_SUBCLASS_MODULES[subclassID]
+        if not moduleName or itemModulesTried[moduleName] or _G.InCombatLockdown() then
+            return
+        end
+        itemModulesTried[moduleName] = true
+        local localizedName = private.MODULE_NAME_TO_LOCALIZED_PROFESSION_NAME_MAPPING[moduleName]
+        local exists, _, _, _, reason = private.GetAddOnInfo(FOLDER_NAME .. "_" .. moduleName)
+        if localizedName and exists and reason ~= "MISSING" and reason ~= "DISABLED" then
+            addon:InitializeProfession(localizedName, true)
+        end
+    end
+
+    local function AddItemTooltipSources(tooltip, tooltipData)
+        local profile = addon.db.profile
+        if private.addonEnabled == false or not profile.recipe_item_tooltips then
+            return
+        end
+        local isSecret = private.SafeOps.IsSecretValue
+        if tooltip:IsForbidden() or isSecret(tooltipData) then
+            return
+        end
+        local itemID = tooltipData and tooltipData.id
+        if isSecret(itemID) or type(itemID) ~= "number" then
+            return
+        end
+        local _, _, _, _, _, classID, subclassID = _G.C_Item.GetItemInfoInstant(itemID)
+        if classID ~= _G.Enum.ItemClass.Recipe then
+            return
+        end
+        local recipe = private.recipes_by_item_id[itemID]
+        if not recipe then
+            LoadRecipeItemModule(subclassID)
+            recipe = private.recipes_by_item_id[itemID]
+            if not recipe then
+                return
+            end
+        end
+
+        local sources = {}
+        addon:DisplayAcquireData(recipe:SpellID(), nil, nil, function(leftPad, _, _, leftText, leftColor, rightText, rightColor)
+            sources[#sources + 1] = { leftPad or 0, leftText, leftColor, rightText, rightColor }
+        end)
+        local restriction, restrictionColor = private.GetRecipeFactionRestriction(recipe)
+        local hiddenSources = private.GetHiddenFactionSourcesText(recipe)
+        if #sources == 0 and not restriction and not hiddenSources and not recipe:MerchantFavor() then
+            return
+        end
+
+        local white = private.BASIC_COLORS.white
+        local function AddLine(leftPad, leftText, leftColor, rightText, rightColor)
+            leftColor = leftColor or white
+            leftText = ("  "):rep(leftPad or 0) .. tostring(leftText or "")
+            if rightText then
+                rightColor = rightColor or white
+                tooltip:AddDoubleLine(leftText, tostring(rightText), leftColor.r, leftColor.g, leftColor.b,
+                    rightColor.r, rightColor.g, rightColor.b)
+            else
+                tooltip:AddLine(leftText, leftColor.r, leftColor.g, leftColor.b, true)
+            end
+        end
+
+        tooltip:AddLine(" ")
+        if restriction then
+            AddLine(0, restriction, restrictionColor)
+        end
+        if #sources > 0 then
+            AddLine(0, _G.SOURCES .. _G.HEADER_COLON, private.BASIC_COLORS.normal)
+            -- Drop sources can name many mobs; Shift shows them all, as on NPC tooltips.
+            local maxSources = _G.IsShiftKeyDown() and math.huge or MAX_ITEM_TOOLTIP_SOURCES
+            local shown, more, skipping = 0, 0, false
+            for _, line in ipairs(sources) do
+                if line[1] == 0 then
+                    skipping = shown >= maxSources
+                    if skipping then
+                        more = more + 1
+                    else
+                        shown = shown + 1
+                    end
+                end
+                if not skipping then
+                    AddLine(line[1] + 1, line[2], line[3], line[4], line[5])
+                end
+            end
+            if more > 0 then
+                AddLine(1, L["ITEM_TOOLTIP_MORE_SOURCES"]:format(more), private.CATEGORY_COLORS.hint)
+            end
+        end
+        if hiddenSources then
+            AddLine(#sources > 0 and 1 or 0, hiddenSources, private.DIFFICULTY_COLORS.trivial)
+        end
+        private.AddMerchantFavorTooltipLine(recipe, function(leftPad, _, _, leftText, leftColor, rightText, rightColor)
+            AddLine(leftPad, leftText, leftColor, rightText, rightColor)
+        end)
+    end
+
+    _G.TooltipDataProcessor.AddTooltipPostCall(_G.Enum.TooltipDataType.Item, AddItemTooltipSources)
 end
 
 function addon:UpdateMinimapIcon()

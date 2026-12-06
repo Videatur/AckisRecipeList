@@ -770,8 +770,20 @@ local function GetDisplayOptions()
 								addon.db.profile.max_recipes_in_tooltips = v
 							end,
 						},
-						tooltip_hint = {
+						item_tooltip = {
 							order = 27,
+							type = "toggle",
+							name = L["Sources On Recipe Items"],
+							desc = L["RECIPE_ITEM_TOOLTIPS_DESC"],
+							get = function()
+								return addon.db.profile.recipe_item_tooltips
+							end,
+							set = function(info, value)
+								addon.db.profile.recipe_item_tooltips = value
+							end,
+						},
+						tooltip_hint = {
+							order = 28,
 							type = "toggle",
 							name = L["TOOLTIP_HINT"],
 							desc = L["TOOLTIP_HINT_DESC"],
@@ -806,6 +818,7 @@ local defaultPaths = {
     unit_tooltip = { "recipes_in_tooltips" },
     unit_all_profession_drops = { "all_profession_drops_in_tooltips" },
     unit_max_tooltip = { "max_recipes_in_tooltips" },
+    item_tooltip = { "recipe_item_tooltips" },
     tooltip_hint = { "hide_tooltip_hint" },
 }
 

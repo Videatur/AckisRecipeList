@@ -146,19 +146,153 @@ function private.AddMerchantFavorTooltipLine(recipe, addline_func)
 
 	local name = "Merchant's Favor"
 	local icon = "Interface\\Icons\\racial_dwarf_findtreasure"
+	local held
 	if _G.C_CurrencyInfo and _G.C_CurrencyInfo.GetCurrencyInfo then
 		local info = _G.C_CurrencyInfo.GetCurrencyInfo(3402)
 		if info then
 			name = info.name and info.name ~= "" and info.name or name
 			icon = info.iconFileID and info.iconFileID ~= 0 and info.iconFileID or icon
+			held = info.quantity
 		end
 	elseif _G.GetCurrencyInfo then
-		local currencyName, _, currencyIcon = _G.GetCurrencyInfo(3402)
+		local currencyName, currencyAmount, currencyIcon = _G.GetCurrencyInfo(3402)
 		name = currencyName and currencyName ~= "" and currencyName or name
 		icon = currencyIcon and currencyIcon ~= 0 and currencyIcon or icon
+		held = currencyAmount
 	end
 
-	addline_func(0, 0, false, ("|T%s:16:16:0:0|t %s:"):format(icon, name), BASIC_COLORS.normal, amount, BASIC_COLORS.white)
+	local cost = amount
+	if type(held) == "number" and not private.SafeOps.IsSecretValue(held) then
+		local color = held >= amount and private.DIFFICULTY_COLORS.easy or private.DIFFICULTY_COLORS.impossible
+		cost = ("%d %s"):format(amount, private.SetTextColor(color.hex, L["CURRENCY_HELD_FORMAT"]:format(held)))
+	end
+	addline_func(0, 0, false, ("|T%s:16:16:0:0|t %s:"):format(icon, name), BASIC_COLORS.normal, cost, BASIC_COLORS.white)
+end
+
+-- The one faction every known source belongs to, if any. Sources without an NPC (world
+-- drops, discoveries) and neutral NPCs are open to both factions.
+local function OnlySourceFaction(recipe)
+	local acquireTypes = private.AcquireTypes
+	local only
+	local function Note(entity)
+		local faction = entity and entity.faction
+		if (faction ~= "Alliance" and faction ~= "Horde") or (only and only ~= faction) then
+			return false
+		end
+		only = faction
+		return true
+	end
+
+	for acquireType, acquireData in recipe:AcquirePairs() do
+		if not acquireType:HasEntities() then
+			return nil
+		end
+		if acquireType == acquireTypes.Reputation then
+			for _, levels in pairs(acquireData) do
+				for _, vendors in pairs(levels) do
+					for vendorID in pairs(vendors) do
+						if not Note(acquireTypes.Vendor:GetEntity(vendorID)) then
+							return nil
+						end
+					end
+				end
+			end
+		else
+			for identifier in pairs(acquireData) do
+				if not Note(acquireType:GetEntity(identifier)) then
+					return nil
+				end
+			end
+		end
+	end
+	return only
+end
+
+-- A recipe only one faction can get says so, whether its own flags or its known sources make
+-- it so: the list only shows faction through name colours.
+function private.GetRecipeFactionRestriction(recipe)
+	local alliance = recipe:HasFilter("common1", "ALLIANCE")
+	local horde = recipe:HasFilter("common1", "HORDE")
+	local faction
+	if alliance ~= horde then
+		faction = alliance and "Alliance" or "Horde"
+	else
+		faction = OnlySourceFaction(recipe)
+	end
+	if not faction then
+		return nil
+	end
+	local text = faction == "Alliance" and (_G.ITEM_REQ_ALLIANCE or "Alliance Only") or (_G.ITEM_REQ_HORDE or "Horde Only")
+	local color = faction == private.Player.faction and BASIC_COLORS.white or private.DIFFICULTY_COLORS.impossible
+	return text, color
+end
+
+-- Tooltips drop the other faction's NPCs unless its filter is on. Count them, so a
+-- recipe both factions can get does not look exclusive to one.
+function private.GetHiddenFactionSourcesText(recipe, acquireTypeID, localizedLocationName)
+	local playerFaction = private.Player.faction
+	local otherFaction = (playerFaction == "Alliance" and "Horde") or (playerFaction == "Horde" and "Alliance") or nil
+	if not otherFaction or private.db.profile.filters.general.faction then
+		return nil
+	end
+
+	local acquireTypes = private.AcquireTypes
+	local count = 0
+	local function CountEntity(entity)
+		if not entity or entity.faction ~= otherFaction then
+			return
+		end
+		if localizedLocationName then
+			local location = entity.Location
+			if not (location and location.LocalizedName and location:LocalizedName() == localizedLocationName) then
+				return
+			end
+		end
+		count = count + 1
+	end
+
+	for acquireType, acquireData in recipe:AcquirePairs() do
+		if not acquireTypeID or acquireType:ID() == acquireTypeID then
+			if acquireType == acquireTypes.Reputation then
+				for _, levels in pairs(acquireData) do
+					for _, vendors in pairs(levels) do
+						for vendorID in pairs(vendors) do
+							CountEntity(acquireTypes.Vendor:GetEntity(vendorID))
+						end
+					end
+				end
+			elseif acquireType == acquireTypes.Vendor or acquireType == acquireTypes.Trainer
+				or acquireType == acquireTypes.Quest or acquireType == acquireTypes.Mixed then
+				for identifier in pairs(acquireData) do
+					CountEntity(acquireType:GetEntity(identifier))
+				end
+			end
+		end
+	end
+	if count == 0 then
+		return nil
+	end
+	local factionName = otherFaction == "Alliance" and _G.FACTION_ALLIANCE or _G.FACTION_HORDE
+	return L["HIDDEN_FACTION_SOURCES_FORMAT"]:format(factionName, count)
+end
+
+-- The player's own standing, appended to a reputation requirement.
+function private.FormatPlayerStanding(factionID, requiredLevel)
+	local levels = private.Player.reputation_levels_by_id
+	local level = levels and levels[factionID]
+	if type(level) ~= "number" then
+		return ""
+	end
+	local token = "FACTION_STANDING_LABEL" .. (level + 4)
+	local standing = _G.GetText and _G.GetText(token, _G.UnitSex("player")) or _G[token]
+	if not standing or standing == token then
+		return ""
+	end
+	local color = BASIC_COLORS.white
+	if type(requiredLevel) == "number" then
+		color = level >= requiredLevel and private.DIFFICULTY_COLORS.easy or private.DIFFICULTY_COLORS.impossible
+	end
+	return " " .. private.SetTextColor(color.hex, L["PLAYER_STANDING_FORMAT"]:format(standing))
 end
 
 function private.InitializeListFrame()
@@ -1551,9 +1685,15 @@ do
 		local bindings = {}
 		if recipe_item_binding then bindings[#bindings + 1] = RECIPE_BINDING_TYPES[recipe_item_binding] end
 		if crafted_item_binding then bindings[#bindings + 1] = ITEM_BINDING_TYPES[crafted_item_binding] end
-		if #bindings > 0 then
+		local factionRestriction, factionRestrictionColor = private.GetRecipeFactionRestriction(recipe)
+		if #bindings > 0 or factionRestriction then
 			AddSectionSeparator()
+		end
+		if #bindings > 0 then
 			ttAdd(0, -1, true, table.concat(bindings, " · "), BASIC_COLORS.normal)
+		end
+		if factionRestriction then
+			ttAdd(0, -1, true, factionRestriction, factionRestrictionColor)
 		end
 
 		local recipe_specialty = recipe.specialty
@@ -1570,6 +1710,10 @@ do
 		local tooltipLocationName = listEntryLocation and listEntryLocation ~= private.WorldDropLocation
 			and listEntryLocation:LocalizedName() or nil
 		addon:DisplayAcquireData(recipe:SpellID(), listEntryAcquireType and listEntryAcquireType:ID() or nil, tooltipLocationName, ttAdd, AddSectionSeparator)
+		local hiddenSources = private.GetHiddenFactionSourcesText(recipe, listEntryAcquireType and listEntryAcquireType:ID() or nil, tooltipLocationName)
+		if hiddenSources then
+			ttAdd(0, -1, true, hiddenSources, private.DIFFICULTY_COLORS.trivial)
+		end
 
 		if recipe:MerchantFavor() then
 			AddSectionSeparator()

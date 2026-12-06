@@ -641,6 +641,12 @@ L["UNIT_MAX_TOOLTIPS_DESC"] = "Maximum number of recipes to show in tooltips."
 L["Recipe Drops Before Scanning"] = "Recipe Drops Before Scanning"
 L["UNIT_UNSCANNED_PROFESSION_DROPS_DESC"] = "Shows recipe drops for your learned professions, even before you scan them."
 L["UNIT_TOOLTIP_MORE_RECIPES"] = "+%d more recipes"
+L["Sources On Recipe Items"] = true
+L["RECIPE_ITEM_TOOLTIPS_DESC"] = "Shows where a recipe comes from in the tooltip of its recipe item: in your bags, at the auction house, at merchants and in chat links."
+L["ITEM_TOOLTIP_MORE_SOURCES"] = "+%d more sources (hold Shift)"
+L["HIDDEN_FACTION_SOURCES_FORMAT"] = "%s sources hidden by your filters: %d"
+L["PLAYER_STANDING_FORMAT"] = "(you: %s)"
+L["CURRENCY_HELD_FORMAT"] = "(you have %d)"
 L["UNIT_TOOLTIPS_DESC"] =
 "Toggles whether or not to display unknown recipes in the tooltips of the vendors, trainers, or mobs which carry them."
 L["UNKNOWN_DESC"] = "Include all unknown recipes in the scan."

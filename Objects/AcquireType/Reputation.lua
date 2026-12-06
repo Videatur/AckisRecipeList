@@ -142,7 +142,9 @@ private.RegisterAcquireType({
 			end)
 			if #vendors > 0 then
 				local rank = ranks[reputationLevel] or ranks[4]
-				local standingLabel = recipe:IsRepVendorStandingUnknown(identifier) and L["Special requirements"] or rank[1]
+				local standingUnknown = recipe:IsRepVendorStandingUnknown(identifier)
+				local standingLabel = standingUnknown and L["Special requirements"] or rank[1]
+				standingLabel = standingLabel .. private.FormatPlayerStanding(identifier, not standingUnknown and reputationLevel or nil)
 				addline_func(0, 0, false, reputation_entity.name, CATEGORY_COLORS.repname, standingLabel, rank[2])
 				for _, entry in ipairs(vendors) do
 					local vendor = entry.entity

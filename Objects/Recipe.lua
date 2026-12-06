@@ -35,6 +35,8 @@ local addon = LibStub("AceAddon-3.0"):GetAddon(private.addon_name)
 local AcquireTypes = private.AcquireTypes
 
 private.recipe_list = {}
+-- Lets recipe item tooltips find their recipe without scanning every module.
+private.recipes_by_item_id = {}
 
 -- ============================================================================
 -- Recipe Object
@@ -155,6 +157,9 @@ function Recipe:SetRecipeItem(item_id, binding_type)
 	local item_name, item_link, item_quality = private.GetItemInfo(item_id) -- Do this now to get the item into the cache.
 	self.recipe_item_id = item_id
 	self.recipe_item_binding = binding_type
+	if item_id then
+		private.recipes_by_item_id[item_id] = self
+	end
 end
 
 function Recipe:RecipeItem()
